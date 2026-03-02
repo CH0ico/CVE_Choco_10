@@ -1,0 +1,42 @@
+# 使用 Eclipse Temurin 替代已弃用的 OpenJDK
+# 支持 ARM64 (Apple Silicon) 和 AMD64
+FROM eclipse-temurin:11-jre
+
+USER root
+
+# 安装必要工具 (使用国内镜像加速)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    wget \
+    curl \
+    bash \
+    procps \
+    netcat-openbsd \
+    && rm -rf /var/lib/apt/lists/*
+
+# 配置SeaTunnel
+ENV SEATUNNEL_VERSION=2.3.12
+ENV SEATUNNEL_HOME=/opt/seatunnel
+
+# 下载SeaTunnel (使用国内镜像或官方镜像)
+RUN mkdir -p ${SEATUNNEL_HOME} && \
+    cd /tmp && \
+    # 尝试多个镜像源
+    (wget -q --timeout=60 https://archive.apache.org/dist/seatunnel/${SEATUNNEL_VERSION}/apache-seatunnel-${SEATUNNEL_VERSION}-bin.tar.gz || \
+     wget -q --timeout=60 https://mirrors.tuna.tsinghua.edu.cn/apache/seatunnel/${SEATUNNEL_VERSION}/apache-seatunnel-${SEATUNNEL_VERSION}-bin.tar.gz || \
+     wget -q --timeout=60 https://mirrors.cloud.tencent.com/apache/seatunnel/${SEATUNNEL_VERSION}/apache-seatunnel-${SEATUNNEL_VERSION}-bin.tar.gz) && \
+    tar -xzf apache-seatunnel-${SEATUNNEL_VERSION}-bin.tar.gz && \
+    mv apache-seatunnel-${SEATUNNEL_VERSION}/* ${SEATUNNEL_HOME}/ && \
+    rm -rf apache-seatunnel-${SEATUNNEL_VERSION}* && \
+    chmod +x ${SEATUNNEL_HOME}/bin/*.sh
+
+WORKDIR ${SEATUNNEL_HOME}
+
+# 暴露端口
+EXPOSE 5801 8080
+
+# 健康检查
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://localhost:8080/actuator/health || exit 1
+
+# 启动命令
+CMD ["sh", "-c", "./bin/seatunnel-cluster.sh -d && tail -f /dev/null"]

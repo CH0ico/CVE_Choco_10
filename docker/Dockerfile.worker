@@ -1,0 +1,32 @@
+FROM apache/dolphinscheduler-worker:3.4.0
+
+USER root
+
+# 安装必要工具
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    wget \
+    curl \
+    netcat-traditional \
+    && rm -rf /var/lib/apt/lists/*
+
+# 下载并安装 SeaTunnel 2.3.12
+ENV SEATUNNEL_VERSION=2.3.12
+ENV SEATUNNEL_HOME=/opt/seatunnel
+
+RUN mkdir -p ${SEATUNNEL_HOME} && \
+    cd /tmp && \
+    # 多镜像源备份
+    (wget -q --timeout=60 https://archive.apache.org/dist/seatunnel/${SEATUNNEL_VERSION}/apache-seatunnel-${SEATUNNEL_VERSION}-bin.tar.gz || \
+     wget -q --timeout=60 https://mirrors.tuna.tsinghua.edu.cn/apache/seatunnel/${SEATUNNEL_VERSION}/apache-seatunnel-${SEATUNNEL_VERSION}-bin.tar.gz || \
+     wget -q --timeout=60 https://mirrors.cloud.tencent.com/apache/seatunnel/${SEATUNNEL_VERSION}/apache-seatunnel-${SEATUNNEL_VERSION}-bin.tar.gz) && \
+    tar -xzf apache-seatunnel-${SEATUNNEL_VERSION}-bin.tar.gz && \
+    mv apache-seatunnel-${SEATUNNEL_VERSION}/* ${SEATUNNEL_HOME}/ && \
+    rm -rf apache-seatunnel-${SEATUNNEL_VERSION}*
+
+# 设置环境变量
+ENV PATH="${SEATUNNEL_HOME}/bin:${PATH}"
+
+USER root
+
+# 验证安装
+RUN java -version && ls -la ${SEATUNNEL_HOME}/bin/

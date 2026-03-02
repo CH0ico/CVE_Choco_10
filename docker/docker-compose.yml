@@ -1,0 +1,212 @@
+# 移除 version 属性 (已过时)
+# version: "3.8"
+
+services:
+  # ==========================================
+  # PostgreSQL (轻量级数据库)
+  # ==========================================
+  dolphinscheduler-postgresql:
+    image: postgres:15-alpine
+    container_name: dolphinscheduler-postgresql
+    platform: linux/arm64  # 指定ARM64平台
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: root
+      POSTGRES_DB: dolphinscheduler
+    volumes:
+      - ./data/postgresql:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U root -d dolphinscheduler"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dolphinscheduler
+
+  # ==========================================
+  # ZooKeeper
+  # ==========================================
+  dolphinscheduler-zookeeper:
+    image: zookeeper:3.8.6
+    container_name: dolphinscheduler-zookeeper
+    platform: linux/arm64
+    environment:
+      ZOO_4LW_COMMANDS_WHITELIST: srvr,ruok,wchs,cons
+    volumes:
+      - ./data/zookeeper:/data
+      - ./data/zookeeper-datalog:/datalog
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'ruok' | nc localhost 2181 | grep 'imok'"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dolphinscheduler
+
+  # ==========================================
+  # DolphinScheduler Master
+  # ==========================================
+  dolphinscheduler-master:
+    image: apache/dolphinscheduler-master:3.4.0
+    container_name: dolphinscheduler-master
+    platform: linux/arm64
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE: postgresql
+      SPRING_DATASOURCE_URL: jdbc:postgresql://dolphinscheduler-postgresql:5432/dolphinscheduler
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      REGISTRY_ZOOKEEPER_CONNECT_STRING: dolphinscheduler-zookeeper:2181
+      JAVA_OPTS: "-Xms512m -Xmx1g -XX:+UseG1GC"
+    ports:
+      - "5678:5678"
+    depends_on:
+      dolphinscheduler-postgresql:
+        condition: service_healthy
+      dolphinscheduler-zookeeper:
+        condition: service_healthy
+    volumes:
+      - ./logs/master:/opt/dolphinscheduler/logs
+      - ./data/master:/tmp/dolphinscheduler
+      - ./config/common.properties:/opt/dolphinscheduler/master-server/conf/common.properties:ro
+      - ./dolphinscheduler-plugins/task-plugins:/opt/dolphinscheduler/plugins/task-plugins
+    networks:
+      - dolphinscheduler
+
+  # ==========================================
+  # DolphinScheduler Worker (集成SeaTunnel)
+  # ==========================================
+  dolphinscheduler-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      platforms:
+        - linux/arm64
+    container_name: dolphinscheduler-worker
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE: postgresql
+      SPRING_DATASOURCE_URL: jdbc:postgresql://dolphinscheduler-postgresql:5432/dolphinscheduler
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      REGISTRY_ZOOKEEPER_CONNECT_STRING: dolphinscheduler-zookeeper:2181
+      SEATUNNEL_HOME: /opt/seatunnel
+      JAVA_OPTS: "-Xms512m -Xmx1g -XX:+UseG1GC"
+      WORKER_TENANTCONFIG_DEFAULTTENANTENABLED: "true"
+    ports:
+      - "1234:1234"
+      - "50051:50051"
+    depends_on:
+      dolphinscheduler-postgresql:
+        condition: service_healthy
+      dolphinscheduler-zookeeper:
+        condition: service_healthy
+    volumes:
+      - ./logs/worker:/opt/dolphinscheduler/logs
+      - ./data/worker:/tmp/dolphinscheduler
+      - ./seatunnel-connectors:/opt/seatunnel/connectors
+      - ./dolphinscheduler-plugins/task-plugins:/opt/dolphinscheduler/plugins/task-plugins
+      - ./config/common.properties:/opt/dolphinscheduler/worker-server/conf/common.properties:ro
+      - ./config/worker-application.yaml:/opt/dolphinscheduler/worker-server/conf/application.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - dolphinscheduler
+
+  # ==========================================
+  # DolphinScheduler Frontend (Nginx)
+  # ==========================================
+  dolphinscheduler-frontend:
+    image: nginx:alpine
+    container_name: dolphinscheduler-frontend
+    platform: linux/arm64
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "12345:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./dolphinscheduler-ui:/usr/share/nginx/html:ro
+    networks:
+      - dolphinscheduler
+
+  # ==========================================
+  # DolphinScheduler API Server
+  # ==========================================
+  dolphinscheduler-api:
+    image: apache/dolphinscheduler-api:3.4.0
+    container_name: dolphinscheduler-api
+    platform: linux/arm64
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE: postgresql
+      SPRING_DATASOURCE_URL: jdbc:postgresql://dolphinscheduler-postgresql:5432/dolphinscheduler
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      REGISTRY_ZOOKEEPER_CONNECT_STRING: dolphinscheduler-zookeeper:2181
+      JAVA_OPTS: "-Xms512m -Xmx1g -XX:+UseG1GC"
+    ports:
+      - "25333:12345"
+    depends_on:
+      dolphinscheduler-postgresql:
+        condition: service_healthy
+      dolphinscheduler-zookeeper:
+        condition: service_healthy
+    volumes:
+      - ./logs/api:/opt/dolphinscheduler/logs
+      - ./data/api:/tmp/dolphinscheduler
+      - ./dolphinscheduler-plugins:/opt/dolphinscheduler/libs/task-plugins
+    networks:
+      - dolphinscheduler
+
+  # ==========================================
+  # DolphinScheduler Alert Server
+  # ==========================================
+  dolphinscheduler-alert:
+    image: apache/dolphinscheduler-alert-server:3.4.0
+    container_name: dolphinscheduler-alert-server
+    platform: linux/arm64
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE: postgresql
+      SPRING_DATASOURCE_URL: jdbc:postgresql://dolphinscheduler-postgresql:5432/dolphinscheduler
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      JAVA_OPTS: "-Xms256m -Xmx512m"
+    depends_on:
+      dolphinscheduler-postgresql:
+        condition: service_healthy
+    volumes:
+      - ./logs/alert:/opt/dolphinscheduler/logs
+    networks:
+      - dolphinscheduler
+
+  # ==========================================
+  # SeaTunnel Server (独立Zeta引擎)
+  # ==========================================
+  seatunnel-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.seatunnel
+      platforms:
+        - linux/arm64
+    container_name: seatunnel-server
+    environment:
+      TZ: Asia/Shanghai
+      SEATUNNEL_HOME: /opt/seatunnel
+      JAVA_OPTS: "-Xms1g -Xmx2g -XX:+UseG1GC"
+    ports:
+      - "5801:5801"
+      - "8080:8080"
+    volumes:
+      - ./seatunnel-jobs:/opt/seatunnel/jobs
+      - ./seatunnel-connectors:/opt/seatunnel/connectors
+      - ./logs/seatunnel:/opt/seatunnel/logs
+    networks:
+      - dolphinscheduler
+
+networks:
+  dolphinscheduler:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
